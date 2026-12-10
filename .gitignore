@@ -7,3 +7,6 @@ gradle/build/
 gradle/.gradle/
 gradle-portal-mirror/build/
 gradle-portal-mirror/.gradle/
+gradle-configuration-time-resolution/build/
+gradle-configuration-time-resolution/.gradle/
+gradle-configuration-time-resolution/library/build/

@@ -28,7 +28,8 @@ jobs:
         # maven-bin-wrapper: mvnw runs the committed maven-wrapper.jar instead of bin/mvn
         # maven-takari-*: Takari wrapper jars, need seed-takari-wrapper. Their pom enforces the Maven version.
         # gradle-portal-mirror: fails without a portal mirror, as the portal redirects to the blackholed Central
-        project: [maven, maven-bin-wrapper, maven-takari-0.4, maven-takari-0.5, gradle, gradle-portal-mirror]
+        # gradle-configuration-time-resolution: resolves while the build script runs
+        project: [maven, maven-bin-wrapper, maven-takari-0.4, maven-takari-0.5, gradle, gradle-portal-mirror, gradle-configuration-time-resolution]
         # Adds the build command to each project
         include:
           - project: maven
@@ -45,6 +46,8 @@ jobs:
           - project: gradle
             command: ./gradlew build
           - project: gradle-portal-mirror
+            command: ./gradlew build
+          - project: gradle-configuration-time-resolution
             command: ./gradlew build
     defaults:
       run:

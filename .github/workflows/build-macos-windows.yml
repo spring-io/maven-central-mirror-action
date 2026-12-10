@@ -19,7 +19,8 @@ jobs:
         os: [macos-latest, windows-latest]
         # maven-bin-wrapper: mvnw runs the committed maven-wrapper.jar instead of bin/mvn
         # maven-takari-*: Takari wrapper jars, need seed-takari-wrapper. Their pom enforces the Maven version.
-        project: [maven, maven-bin-wrapper, maven-takari-0.4, maven-takari-0.5, gradle]
+        # gradle-configuration-time-resolution: resolves while the build script runs
+        project: [maven, maven-bin-wrapper, maven-takari-0.4, maven-takari-0.5, gradle, gradle-configuration-time-resolution]
         # Adds the build command to each os / project combination
         include:
           - project: maven
@@ -34,6 +35,8 @@ jobs:
             command: ./mvnw --batch-mode verify
             takari-distribution-url: https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.2/apache-maven-3.10.2-bin.zip
           - project: gradle
+            command: ./gradlew build
+          - project: gradle-configuration-time-resolution
             command: ./gradlew build
     defaults:
       run:

@@ -93,14 +93,19 @@ class MavenCentralMirrorPlugin implements Plugin<Gradle> {
             addMirror(project.buildscript.repositories)
         }
 
-        // Project repositories are used after evaluation, so the mirror only goes first if needed
-        gradle.afterProject { project ->
-            // Checked before mirroring, which moves the portal to another host
-            boolean portalDeclared = hasPortal(project.repositories)
-            mirror(project.repositories)
-            if (portalDeclared) {
-                addMirrorFirst(project.repositories)
+        // Before any project is evaluated, as builds may resolve while configuring, e.g. root's
+        // project(':sub') { } or jvmArgs("-javaagent:${configurations.agents.singleFile}")
+        gradle.projectsLoaded {
+            it.rootProject.allprojects { project ->
+                // Registered before mirroring, which moves the portal to another host
+                addMirrorBeforePortal(project.repositories)
+                mirror(project.repositories)
             }
+        }
+
+        // Filters match when a repository is added, so catch URLs set later, e.g. maven { }.url = ...
+        gradle.afterProject { project ->
+            mirror(project.repositories)
         }
     }
 
@@ -157,6 +162,21 @@ class MavenCentralMirrorPlugin implements Plugin<Gradle> {
         repositories.addFirst(repository)
     }
 
+    private void addMirrorBeforePortal(RepositoryHandler repositories) {
+        // Once, even if the build declares the portal twice. all { }, as configureEach { } forbids adding.
+        boolean added = false
+        repositories.withType(MavenArtifactRepository)
+            .matching { isPortal(it) }
+            .all {
+                if (added) {
+                    return
+                }
+
+                added = true
+                addMirrorFirst(repositories)
+            }
+    }
+
     private void mirror(RepositoryHandler repositories) {
         repositories.withType(MavenArtifactRepository)
             .matching { isCentral(it) }
@@ -170,10 +190,6 @@ class MavenCentralMirrorPlugin implements Plugin<Gradle> {
         repositories.withType(MavenArtifactRepository)
             .matching { isPortal(it) }
             .configureEach { portal.point(it) }
-    }
-
-    private static boolean hasPortal(RepositoryHandler repositories) {
-        return repositories.withType(MavenArtifactRepository).any { isPortal(it) }
     }
 
     private static boolean isPortal(MavenArtifactRepository repository) {
