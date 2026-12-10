@@ -1,54 +1,27 @@
 name: Build Linux
 
-# Mirrors Central and the portal with Reposilite in a container, so it needs no secrets, e.g. on forks.
-# The container has its own hosts file, so the blackhole doesn't cut off its upstreams:
-#
-#   build ──► localhost/central ─────────► Maven Central
-#         └─► localhost/gradle-plugins ──► Gradle Plugin Portal
-#
-# Linux only: macOS runners have no Docker, Windows runners no Linux containers. See build-macos-windows.yml.
+# Mirrors Central and the portal with Reposilite, so it needs no secrets, e.g. on forks. See .github/ci/reposilite-mirror.
+# Covers all projects, and Gradle projects on each supported Gradle major. See build-macos-windows.yml for OS specifics.
 
 on:
   push:
   pull_request:
 
-env:
-  REPOSILITE_IMAGE: ghcr.io/dzikoysk/reposilite:3.6.8
-  REPOSILITE_PORT: 18080
-  # Throwaway token of the container, which only listens on localhost
-  REPOSILITE_USERNAME: ci
-  REPOSILITE_PASSWORD: ci-secret
-
 jobs:
-  build:
+  maven:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # maven-bin-wrapper: mvnw runs the committed maven-wrapper.jar instead of bin/mvn
         # maven-takari-*: Takari wrapper jars, need seed-takari-wrapper. Their pom enforces the Maven version.
-        # gradle-portal-mirror: fails without a portal mirror, as the portal redirects to the blackholed Central
-        # gradle-configuration-time-resolution: resolves while the build script runs
-        project: [maven, maven-bin-wrapper, maven-takari-0.4, maven-takari-0.5, gradle, gradle-portal-mirror, gradle-configuration-time-resolution]
-        # Adds the build command to each project
+        project: [maven, maven-bin-wrapper, maven-takari-0.4, maven-takari-0.5]
         include:
-          - project: maven
-            command: ./mvnw --batch-mode verify
-          - project: maven-bin-wrapper
-            command: ./mvnw --batch-mode verify
+          # distributionUrl from .mvn/wrapper/maven-wrapper.properties, for seed-takari-wrapper
           - project: maven-takari-0.4
-            command: ./mvnw --batch-mode verify
-            # distributionUrl from .mvn/wrapper/maven-wrapper.properties, for seed-takari-wrapper
             takari-distribution-url: https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.2/apache-maven-3.10.2-bin.zip
           - project: maven-takari-0.5
-            command: ./mvnw --batch-mode verify
             takari-distribution-url: https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.2/apache-maven-3.10.2-bin.zip
-          - project: gradle
-            command: ./gradlew build
-          - project: gradle-portal-mirror
-            command: ./gradlew build
-          - project: gradle-configuration-time-resolution
-            command: ./gradlew build
     defaults:
       run:
         shell: bash
@@ -62,31 +35,7 @@ jobs:
           # Log downloads, to show they come from the mirror
           show-download-progress: true
 
-      # Copies the config, as the image's entrypoint changes the owner of mounted files
-      - name: Start Reposilite
-        working-directory: .
-        run: |
-          cp .github/reposilite/configuration.shared.json "$RUNNER_TEMP/"
-          docker run --detach --name reposilite \
-            --publish "127.0.0.1:$REPOSILITE_PORT:8080" \
-            --volume "$RUNNER_TEMP/configuration.shared.json:/app/configuration.shared.json" \
-            --env REPOSILITE_OPTS="--shared-configuration=/app/configuration.shared.json --token $REPOSILITE_USERNAME:$REPOSILITE_PASSWORD" \
-            "$REPOSILITE_IMAGE"
-
-          # Resets connections while starting, so retry on all errors
-          curl --retry 30 --retry-all-errors --retry-delay 1 --silent --show-error --output /dev/null \
-            "http://localhost:$REPOSILITE_PORT/"
-
-      # Proves the builds below don't bypass the mirror
-      - uses: ./.github/actions/blackhole-maven-central
-
-      # Same host for both, so the portal mirror reuses the Central mirror's token
-      - uses: ./.github/actions/maven-central-mirror
-        with:
-          url: http://localhost:${{ env.REPOSILITE_PORT }}/central
-          username: ${{ env.REPOSILITE_USERNAME }}
-          password: ${{ env.REPOSILITE_PASSWORD }}
-          plugin-portal-url: http://localhost:${{ env.REPOSILITE_PORT }}/gradle-plugins
+      - uses: ./.github/ci/reposilite-mirror
 
       # Only the Takari projects need it, the other wrappers download Maven via MVNW_REPOURL.
       # Reads the mirror from the variables maven-central-mirror exports.
@@ -95,7 +44,56 @@ jobs:
         with:
           distribution-urls: ${{ matrix.takari-distribution-url }}
 
-      - run: ${{ matrix.command }}
+      - run: ./mvnw --batch-mode verify
+
+      # Shows failed upstream requests, e.g. a refused redirect
+      - if: failure()
+        working-directory: .
+        run: docker logs reposilite
+
+  gradle:
+    name: gradle (${{ matrix.project }}, ${{ matrix.gradle.version || 'wrapper' }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # gradle-portal-mirror: fails without a portal mirror, as the portal redirects to the blackholed Central
+        # gradle-configuration-time-resolution: resolves while the build script runs
+        project: [gradle, gradle-portal-mirror, gradle-configuration-time-resolution]
+        # Empty version uses the committed wrapper. Gradle 7 and 8 don't run on Java 25.
+        gradle:
+          - version: 7.6.6
+            java: '17'
+          - version: 8.14.8
+            java: '17'
+          - version: ''
+            java: '25'
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.gradle.java }}
+          # Log downloads, to show they come from the mirror
+          show-download-progress: true
+
+      # Keeps ./gradlew, only swaps the distribution it downloads from services.gradle.org
+      - if: ${{ matrix.gradle.version }}
+        name: Use Gradle ${{ matrix.gradle.version }}
+        env:
+          GRADLE_VERSION: ${{ matrix.gradle.version }}
+        run: |
+          properties=gradle/wrapper/gradle-wrapper.properties
+          sed -i -E "s#gradle-[^/]+-bin\.zip#gradle-$GRADLE_VERSION-bin.zip#" "$properties"
+          grep --fixed-strings "gradle-$GRADLE_VERSION-bin.zip" "$properties"
+
+      - uses: ./.github/ci/reposilite-mirror
+
+      - run: ./gradlew build
 
       # Shows failed upstream requests, e.g. a refused redirect
       - if: failure()

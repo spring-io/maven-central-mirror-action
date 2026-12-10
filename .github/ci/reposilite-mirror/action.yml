@@ -1,0 +1,60 @@
+name: Reposilite mirror
+description: CI only. Starts Reposilite as Central and portal mirror, blackholes Central, and routes the job's builds through the mirror.
+
+# The container has its own hosts file, so the blackhole doesn't cut off its upstreams:
+#
+#   build ──► localhost/central ─────────► Maven Central
+#         └─► localhost/gradle-plugins ──► Gradle Plugin Portal
+#
+# Linux only: macOS runners have no Docker, Windows runners no Linux containers.
+# Container name is reposilite, e.g. for docker logs reposilite.
+
+inputs:
+  image:
+    description: Reposilite image
+    default: ghcr.io/dzikoysk/reposilite:3.6.8
+  port:
+    description: Port on localhost
+    default: '18080'
+  # Throwaway token of the container, which only listens on localhost
+  username:
+    description: Reposilite token name
+    default: ci
+  password:
+    description: Reposilite token secret
+    default: ci-secret
+
+runs:
+  using: composite
+  steps:
+    # Copies the config, as the image's entrypoint changes the owner of mounted files
+    - name: Start Reposilite
+      shell: bash
+      env:
+        REPOSILITE_IMAGE: ${{ inputs.image }}
+        REPOSILITE_PORT: ${{ inputs.port }}
+        REPOSILITE_USERNAME: ${{ inputs.username }}
+        REPOSILITE_PASSWORD: ${{ inputs.password }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        cp "$ACTION_PATH/configuration.shared.json" "$RUNNER_TEMP/"
+        docker run --detach --name reposilite \
+          --publish "127.0.0.1:$REPOSILITE_PORT:8080" \
+          --volume "$RUNNER_TEMP/configuration.shared.json:/app/configuration.shared.json" \
+          --env REPOSILITE_OPTS="--shared-configuration=/app/configuration.shared.json --token $REPOSILITE_USERNAME:$REPOSILITE_PASSWORD" \
+          "$REPOSILITE_IMAGE"
+
+        # Resets connections while starting, so retry on all errors
+        curl --retry 30 --retry-all-errors --retry-delay 1 --silent --show-error --output /dev/null \
+          "http://localhost:$REPOSILITE_PORT/"
+
+    # Proves the builds don't bypass the mirror
+    - uses: ./.github/actions/blackhole-maven-central
+
+    # Same host for both, so the portal mirror reuses the Central mirror's token
+    - uses: ./.github/actions/maven-central-mirror
+      with:
+        url: http://localhost:${{ inputs.port }}/central
+        username: ${{ inputs.username }}
+        password: ${{ inputs.password }}
+        plugin-portal-url: http://localhost:${{ inputs.port }}/gradle-plugins

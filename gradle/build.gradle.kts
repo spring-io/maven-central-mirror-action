@@ -3,7 +3,8 @@ plugins {
 
     // Resolved via the Gradle Plugin Portal, which redirects its dependencies to Maven Central.
     // Not applied, resolving the plugin classpath is enough to hit Central.
-    id("org.springframework.boot") version "4.2.0" apply false
+    // 3.5, as Gradle 7 can't resolve 4.x.
+    id("org.springframework.boot") version "3.5.16" apply false
 }
 
 group = "com.example"
@@ -22,7 +23,8 @@ dependencies {
 }
 
 tasks.withType<JavaCompile>().configureEach {
-    options.release = 25
+    // set(), as Gradle 7 doesn't support assigning properties. 17, as Gradle 7 and 8 don't run on 25.
+    options.release.set(17)
 }
 
 tasks.test {

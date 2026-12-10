@@ -22,5 +22,6 @@ dependencies {
 }
 
 tasks.withType<JavaCompile>().configureEach {
-    options.release = 25
+    // set(), as Gradle 7 doesn't support assigning properties. 17, as Gradle 7 and 8 don't run on 25.
+    options.release.set(17)
 }
