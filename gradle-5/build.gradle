@@ -1,0 +1,31 @@
+plugins {
+    id 'java'
+
+    // Resolved via the Gradle Plugin Portal, which redirects its dependencies to Maven Central.
+    // Not applied, resolving the plugin classpath is enough to hit Central.
+    // 2.3, as later versions need Gradle 6.
+    id 'org.springframework.boot' version '2.3.12.RELEASE' apply false
+}
+
+group = 'com.example'
+version = '0.0.1-SNAPSHOT'
+
+// 8, as old branches on Gradle 5 build with it, e.g. Spring Framework 5.2.x
+sourceCompatibility = '1.8'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.apache.commons:commons-lang3:3.22.0'
+
+    // 5, as JUnit 6 needs Java 17
+    testImplementation platform('org.junit:junit-bom:5.13.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+}

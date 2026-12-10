@@ -31,6 +31,8 @@
 //
 // Use: gradle -I maven-central-mirror.init.gradle <task>
 //  or: cp maven-central-mirror.init.gradle ~/.gradle/init.d/
+//
+// Needs Gradle 5.6+. On Gradle 5, the settings script's buildscript { } isn't mirrored.
 
 apply plugin: MavenCentralMirrorPlugin
 
@@ -74,16 +76,13 @@ class MavenCentralMirrorPlugin implements Plugin<Gradle> {
 
         central = new Mirror(URI.create(mirrorUrl), requireEnv(USER_ENV), requireEnv(PASSWORD_ENV))
         portal = portalMirror(central)
+        mirrorSettings(gradle)
 
-        gradle.beforeSettings { settings ->
-            mirror(settings.buildscript.repositories)
-            addMirror(settings.buildscript.repositories)
-            mirror(settings.pluginManagement.repositories)
-            addToPlugins(settings.pluginManagement.repositories)
-        }
-
+        // dependencyResolutionManagement needs Gradle 6.8+
         gradle.settingsEvaluated { settings ->
-            mirror(settings.dependencyResolutionManagement.repositories)
+            if (settings.hasProperty('dependencyResolutionManagement')) {
+                mirror(settings.dependencyResolutionManagement.repositories)
+            }
         }
 
         // Buildscript repositories are used as soon as the block ends, too early to insert the mirror
@@ -106,6 +105,25 @@ class MavenCentralMirrorPlugin implements Plugin<Gradle> {
         // Filters match when a repository is added, so catch URLs set later, e.g. maven { }.url = ...
         gradle.afterProject { project ->
             mirror(project.repositories)
+        }
+    }
+
+    private void mirrorSettings(Gradle gradle) {
+        // beforeSettings needs Gradle 6.0+. Gradle 5 resolves the settings buildscript { } while running
+        // the settings script, so only its plugin repositories can be mirrored, once they're declared.
+        if (!gradle.metaClass.respondsTo(gradle, 'beforeSettings')) {
+            gradle.settingsEvaluated { settings ->
+                mirror(settings.pluginManagement.repositories)
+                addToDeclaredPlugins(settings.pluginManagement.repositories)
+            }
+            return
+        }
+
+        gradle.beforeSettings { settings ->
+            mirror(settings.buildscript.repositories)
+            addMirror(settings.buildscript.repositories)
+            mirror(settings.pluginManagement.repositories)
+            addToPlugins(settings.pluginManagement.repositories)
         }
     }
 
@@ -146,6 +164,17 @@ class MavenCentralMirrorPlugin implements Plugin<Gradle> {
                 repositories.remove(defaultPortal)
             }
         }
+    }
+
+    // Same result as addToPlugins, once repositories are declared, e.g. [maven] becomes [mirror, maven].
+    // No default portal, as the build declared its own repositories.
+    private void addToDeclaredPlugins(RepositoryHandler repositories) {
+        if (repositories.isEmpty()) {
+            addToPlugins(repositories)
+            return
+        }
+
+        addMirrorFirst(repositories)
     }
 
     private MavenArtifactRepository addMirror(RepositoryHandler repositories) {
@@ -230,9 +259,10 @@ class Mirror {
 
     // e.g. https://repo.example.com/central and https://repo.example.com/gradle-plugins
     boolean sameOrigin(URI other) {
-        return url.scheme?.toLowerCase(Locale.ROOT) == other.scheme?.toLowerCase(Locale.ROOT)
-            && url.host?.toLowerCase(Locale.ROOT) == other.host?.toLowerCase(Locale.ROOT)
-            && url.port == other.port
+        // Operators end the lines, as Gradle 5's Groovy 2.5 can't start a line with one
+        return url.scheme?.toLowerCase(Locale.ROOT) == other.scheme?.toLowerCase(Locale.ROOT) &&
+            url.host?.toLowerCase(Locale.ROOT) == other.host?.toLowerCase(Locale.ROOT) &&
+            url.port == other.port
     }
 
     void point(MavenArtifactRepository repository) {
@@ -243,7 +273,10 @@ class Mirror {
         repository.url = url
 
         // Gradle rejects plain HTTP unless allowed, e.g. http://localhost:18080/central
-        repository.allowInsecureProtocol = url.scheme?.toLowerCase(Locale.ROOT) == INSECURE_SCHEME
+        // allowInsecureProtocol needs Gradle 6.0+, Gradle 5 allows plain HTTP anyway.
+        if (repository.hasProperty('allowInsecureProtocol')) {
+            repository.allowInsecureProtocol = url.scheme?.toLowerCase(Locale.ROOT) == INSECURE_SCHEME
+        }
 
         // Anonymous, e.g. a portal mirror on another server without credentials
         if (mirrorUser == null && mirrorPassword == null) {

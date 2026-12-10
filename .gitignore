@@ -10,3 +10,5 @@ gradle-portal-mirror/.gradle/
 gradle-configuration-time-resolution/build/
 gradle-configuration-time-resolution/.gradle/
 gradle-configuration-time-resolution/library/build/
+gradle-5/build/
+gradle-5/.gradle/

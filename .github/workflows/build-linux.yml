@@ -68,6 +68,12 @@ jobs:
             java: '17'
           - version: ''
             java: '25'
+        # Groovy DSL with Java 8, as the other projects need Gradle 7. Uses its committed wrapper.
+        include:
+          - project: gradle-5
+            gradle:
+              version: ''
+              java: '8'
     defaults:
       run:
         shell: bash

@@ -41,6 +41,10 @@ Update the wrapper, keeping the Maven version from `.mvn/wrapper/maven-wrapper.p
 ./mvnw -N org.apache.maven.plugins:maven-wrapper-plugin:3.3.4:wrapper
 ```
 
+### Gradle
+
+Use Gradle 5.6 or newer. On Gradle 5, the `buildscript { }` block of `settings.gradle` downloads from its declared repositories, not the mirror.
+
 ## `blackhole-maven-central`
 
 Makes Maven Central unreachable for the rest of the job. Use it before the mirror action to prove builds don't bypass the mirror.
