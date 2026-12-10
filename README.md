@@ -99,6 +99,19 @@ jobs:
       - run: ./gradlew build
 ```
 
+## How to use in the release train
+
+The [workflow generator](https://github.com/spring-io/github-actions-workflow-generator) adds both actions to `release-train-build.yml` and `release-train-test.yml`. Enable them in `.github/workflow-generator.yml`, then regenerate:
+
+```yaml
+workflow.generator:
+  project:
+    maven-central.blackhole: true
+    maven-central.mirror: true
+```
+
+The mirror uses the organization's `COMMERCIAL_*` variables and secrets. Example: [Micrometer](https://github.com/micrometer-metrics/micrometer/blob/main/.github/workflow-generator.yml).
+
 ## `seed-takari-wrapper`
 
 Only needed for the old Takari wrapper. Prefer [updating to the Apache Maven Wrapper](#maven-wrapper).
